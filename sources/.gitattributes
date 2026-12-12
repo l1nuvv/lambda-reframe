@@ -1,0 +1,4 @@
+# Keep patch context, including mixed line endings in the original files.
+*.patch -text -whitespace
+*.py text eol=lf
+*.json text eol=lf

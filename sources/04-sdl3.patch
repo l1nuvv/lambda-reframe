@@ -1,0 +1,480 @@
+diff --git a/engine/platform/sdl3/host_sdl3.c b/engine/platform/sdl3/host_sdl3.c
+index 063e9f12ee030804d453e663779d4117776cde4d..c434ea9e9eda4e9ae5db045b1e173af8473d1463 100644
+--- a/engine/platform/sdl3/host_sdl3.c
++++ b/engine/platform/sdl3/host_sdl3.c
+@@ -270,7 +270,10 @@ static void SDLash_EventHandler( const SDL_Event *ev )
+ 	switch( ev->type )
+ 	{
+ 	case SDL_EVENT_QUIT:
+-		CL_RequestQuit( "caught SDL_EVENT_QUIT" );
++		if( host.hWnd && ( SDL_GetWindowFlags( host.hWnd ) & SDL_WINDOW_VULKAN ) && Sys_CheckParm( "-vk-preview" ))
++			Sys_Quit( "Vulkan preview window closed" );
++		else
++			CL_RequestQuit( "caught SDL_EVENT_QUIT" );
+ 		break;
+ 	// TODO: use SDL_AddEventWatch
+ 	// case SDL_EVENT_TERMINATING:
+@@ -282,6 +285,8 @@ static void SDLash_EventHandler( const SDL_Event *ev )
+ 		break;
+ 	case SDL_EVENT_WINDOW_MINIMIZED:
+ 		host.status = HOST_SLEEP;
++		if( SDL_GetWindowFlags( host.hWnd ) & SDL_WINDOW_VULKAN )
++			Con_DPrintf( "Vulkan: window minimized, render loop sleeping\n" );
+ 		Cvar_DirectSet( &vid_maximized, "0" );
+ 		break;
+ 	case SDL_EVENT_WINDOW_RESTORED:
+diff --git a/engine/platform/sdl3/s_sdl3.c b/engine/platform/sdl3/s_sdl3.c
+index 86c8788ac59c4b9686cff0cfb2e0416afd4fd52b..1c2f63c12416b9ff7828ad0a9f195e5c8eb42be2 100644
+--- a/engine/platform/sdl3/s_sdl3.c
++++ b/engine/platform/sdl3/s_sdl3.c
+@@ -67,33 +67,14 @@ Returns false if nothing is found.
+ */
+ qboolean SNDDMA_Init( void )
+ {
+-	const char *driver = NULL;
+-	// Modders often tend to use proprietary crappy solutions
+-	// like FMOD to play music, sometimes even with versions outdated by a few decades!
+-	//
+-	// As these bullshit sound engines prefer to use DirectSound, we ask SDL2 to do
+-	// the same. Why you might ask? If SDL2 uses another audio API, like WASAPI on
+-	// more modern versions of Windows, it breaks the logic inside Windows, and the whole
+-	// application could hang in WaitFor{Single,Multiple}Object function, either called by
+-	// SDL2 if FMOD was shut down first, or deep in dsound.dll->fmod.dll if SDL2 audio
+-	// was shut down first.
+-	//
+-	// I honestly don't know who is the real culprit here: FMOD, HL modders, Windows, SDL2
+-	// or us.
+-	//
+-	// Also, fun note, GoldSrc seems doesn't use SDL2 for sound stuff at all, as nothing
+-	// reference SDL audio functions there. It's probably has DirectSound backend, that's
+-	// why modders never stumble upon this bug.
+ #if XASH_WIN32
+-	driver = "directsound";
+-
+-	if( SDL_getenv( "SDL_AUDIODRIVER" ))
+-		driver = NULL; // let SDL2 and user decide
+-
+-	SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
++	// Retain the SDL2 spelling for launch scripts that choose a driver.
++	const char *legacy_driver = SDL_getenv( "SDL_AUDIODRIVER" );
++	if( legacy_driver && !SDL_getenv( SDL_HINT_AUDIO_DRIVER ))
++		SDL_SetHint( SDL_HINT_AUDIO_DRIVER, legacy_driver );
+ #endif // XASH_WIN32
+ 
+-	// reinitialize SDL with our driver just in case
++	// Let SDL choose the default backend and track the default playback device.
+ 	if( SDL_WasInit( SDL_INIT_AUDIO ))
+ 		SDL_QuitSubSystem( SDL_INIT_AUDIO );
+ 
+diff --git a/engine/platform/sdl3/vid_sdl3.c b/engine/platform/sdl3/vid_sdl3.c
+index 52efed485627b25ce7327eac975219caceb25d07..fa355ed8e40c071e2a580acaba162abaf468a451 100644
+--- a/engine/platform/sdl3/vid_sdl3.c
++++ b/engine/platform/sdl3/vid_sdl3.c
+@@ -21,6 +21,7 @@ GNU General Public License for more details.
+ #include "common.h"
+ #include "wrect.h"
+ #include <SDL3/SDL_system.h>
++#include <SDL3/SDL_vulkan.h>
+ 
+ #if XASH_WIN32
+ #include <windows.h>
+@@ -30,6 +31,8 @@ static struct
+ {
+ 	int prev_width;
+ 	int prev_height;
++	int windowed_width;
++	int windowed_height;
+ 
+ 	vidmode_t *vidmodes;
+ 	int num_vidmodes;
+@@ -43,6 +46,8 @@ static struct
+ 	SDL_Surface *win;
+ } sw;
+ 
++static qboolean vid_vulkan;
++
+ static void GL_SetupAttributes( ref_safegl_context_t safegl )
+ {
+ 	SDL_GL_ResetAttributes();
+@@ -147,7 +152,8 @@ static SDL_Window *VID_CreateWindowWithSafeGL( const char *title, SDL_Rect *rect
+ 
+ void VID_SaveWindowSize( int width, int height )
+ {
+-	qboolean maximized = FBitSet( SDL_GetWindowFlags( host.hWnd ), SDL_WINDOW_MAXIMIZED );
++	const SDL_WindowFlags flags = SDL_GetWindowFlags( host.hWnd );
++	qboolean maximized = FBitSet( flags, SDL_WINDOW_MAXIMIZED );
+ 	int      render_w;
+ 	int      render_h;
+ 
+@@ -159,11 +165,17 @@ void VID_SaveWindowSize( int width, int height )
+ 		Con_PrintSDLError( "SDL_GetWindowSizeInPixels" );
+ 	}
+ 
++	if( !FBitSet( flags, SDL_WINDOW_FULLSCREEN ) && !maximized && width > 0 && height > 0 )
++	{
++		vid_state.windowed_width = width;
++		vid_state.windowed_height = height;
++	}
++
+ 	VID_SetDisplayTransform( &render_w, &render_h );
+ 	R_SaveVideoMode( width, height, render_w, render_h, maximized );
+ }
+ 
+-static qboolean VID_CreateWindow( const int input_width, const int input_height, window_mode_t window_mode )
++static qboolean VID_CreateWindow( const int input_width, const int input_height )
+ {
+ 	SDL_Rect rect = { SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, input_width, input_height };
+ 	Uint32   flags = SDL_WINDOW_RESIZABLE;
+@@ -173,57 +185,14 @@ static qboolean VID_CreateWindow( const int input_width, const int input_height,
+ 	SetBits( flags, SDL_WINDOW_HIGH_PIXEL_DENSITY );
+ #endif // !XASH_WIN32
+ 
+-	if( !glw_state.software )
++	if( vid_vulkan )
++		SetBits( flags, SDL_WINDOW_VULKAN );
++	else if( !glw_state.software )
+ 		SetBits( flags, SDL_WINDOW_OPENGL );
+ 
+ 	if( vid_maximized.value )
+ 		SetBits( flags, SDL_WINDOW_MAXIMIZED );
+ 
+-	// probe true fullscreen first, if it fails, try borderless next
+-	if( window_mode == WINDOW_MODE_FULLSCREEN )
+-	{
+-		SDL_DisplayID   display = SDL_GetPrimaryDisplay();
+-
+-		SDL_DisplayMode dm;
+-		if( SDL_GetClosestFullscreenDisplayMode( display, rect.w, rect.h, 0.0f, true, &dm ))
+-		{
+-			SetBits( flags, SDL_WINDOW_FULLSCREEN );
+-			rect.w = dm.w;
+-			rect.h = dm.h;
+-		}
+-		else
+-		{
+-			Con_PrintSDLError( "SDL_GetClosestFullscreenDisplayMode" );
+-
+-			window_mode = WINDOW_MODE_BORDERLESS;
+-		}
+-	}
+-
+-	// try borderless mode
+-	if( window_mode == WINDOW_MODE_BORDERLESS )
+-	{
+-		SDL_DisplayID display = SDL_GetPrimaryDisplay();
+-		const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode( display );
+-
+-		if( dm )
+-		{
+-			SetBits( flags, SDL_WINDOW_FULLSCREEN );
+-			rect.w = dm->w;
+-			rect.h = dm->h;
+-		}
+-		else
+-		{
+-			Con_PrintSDLError( "SDL_GetDesktopDisplayMode" );
+-			window_mode = WINDOW_MODE_WINDOWED;
+-		}
+-	}
+-
+-	// finally, revert to windowed mode
+-	if( window_mode == WINDOW_MODE_WINDOWED )
+-	{
+-		// no-op
+-	}
+-
+ 	host.hWnd = VID_CreateWindowWithSafeGL( GI->title, &rect, flags );
+ 
+ 	if( !host.hWnd )
+@@ -252,7 +221,7 @@ static qboolean VID_CreateWindow( const int input_width, const int input_height,
+ 			Con_Printf( "SDL_Renderer %s initialized\n", SDL_GetRendererName( sw.renderer ));
+ 		}
+ 	}
+-	else
++	else if( !vid_vulkan )
+ 	{
+ 		glw_state.context = SDL_GL_CreateContext( host.hWnd );
+ 
+@@ -269,16 +238,6 @@ static qboolean VID_CreateWindow( const int input_width, const int input_height,
+ 		}
+ 	}
+ 
+-	// update window size
+-	SDL_GetWindowSize( host.hWnd, &rect.w, &rect.h );
+-	VID_SaveWindowSize( rect.w, rect.h );
+-
+-	// update the window mode
+-	if( window_mode != WINDOW_MODE_WINDOWED )
+-		Cvar_DirectSetValue( &vid_fullscreen, SDL_GetWindowFullscreenMode( host.hWnd ) != NULL ? WINDOW_MODE_FULLSCREEN : WINDOW_MODE_BORDERLESS );
+-
+-	VID_Info_f();
+-
+ 	return true;
+ 
+ cleanup:
+@@ -319,19 +278,21 @@ void VID_Info_f( void )
+ 	Con_Printf( "Window size: " S_GREEN "%dx%d" S_DEFAULT " (" S_YELLOW "real %dx%d" S_DEFAULT ")\n", width, height, render_width, render_height );
+ 	Con_Printf( "Window position: " S_GREEN "%dx%d" S_DEFAULT "\n", x, y );
+ 	Con_Printf( "Window mode: %s" S_DEFAULT "\n",
+-		    FBitSet( flags, SDL_WINDOW_FULLSCREEN ) ? S_YELLOW "fullscreen"
++		    FBitSet( flags, SDL_WINDOW_FULLSCREEN ) ? ( SDL_GetWindowFullscreenMode( host.hWnd ) ? S_YELLOW "fullscreen" : S_GREEN "borderless" )
+ 		    : S_CYAN "windowed" );
+ 	Con_Printf( "Window bordered: %s" S_DEFAULT "\n", FBitSet( flags, SDL_WINDOW_BORDERLESS ) ? S_RED "false" : S_GREEN "true" );
+ 	Con_Printf( "Window resizable: %s" S_DEFAULT "\n", FBitSet( flags, SDL_WINDOW_RESIZABLE ) ? S_GREEN "true" : S_RED "false" );
+ 	Con_Printf( "Window maximized: %s" S_DEFAULT "\n", FBitSet( flags, SDL_WINDOW_MAXIMIZED ) ? S_GREEN "true" : S_RED "false" );
+ 
+-	int display_index = SDL_GetDisplayForWindow( host.hWnd );
+-	if( display_index >= 0 )
+-		Con_Printf( "Window display index: " S_GREEN "%d" S_DEFAULT "\n", display_index );
++	SDL_DisplayID display = SDL_GetDisplayForWindow( host.hWnd );
++	if( display )
++		Con_Printf( "Window display ID: " S_GREEN "%u" S_DEFAULT "\n", (unsigned)display );
+ 	else
+ 		Con_Printf( "Window display index: " S_RED "fail: " S_DEFAULT "%s\n", SDL_GetError( ));
+ 
+ 	const SDL_DisplayMode *dm = SDL_GetWindowFullscreenMode( host.hWnd );
++	if( !dm && display )
++		dm = SDL_GetCurrentDisplayMode( display );
+ 	if( dm )
+ 		Con_Printf( "Window display mode: " S_GREEN "%dx%d@%f" S_DEFAULT "\n", dm->w, dm->h, dm->refresh_rate );
+ 	else
+@@ -433,6 +394,9 @@ platform_orientation_t Platform_GetDisplayOrientation( void )
+ 
+ void GL_UpdateSwapInterval( void )
+ {
++	if( vid_vulkan )
++		return;
++
+ 	if( FBitSet( gl_vsync.flags, FCVAR_CHANGED ))
+ 	{
+ 		ClearBits( gl_vsync.flags, FCVAR_CHANGED );
+@@ -458,10 +422,22 @@ qboolean R_Init_Video( ref_graphic_apis_t type )
+ 	case REF_SOFTWARE:
+ 		glw_state.software = true;
+ 		break;
++	case REF_VULKAN:
++		vid_vulkan = true;
++		glw_state.software = false;
++		if( !SDL_Vulkan_LoadLibrary( NULL ))
++		{
++			Con_Reportf( S_ERROR "Couldn't initialize Vulkan: %s\n", SDL_GetError( ));
++			vid_vulkan = false;
++			return false;
++		}
++		break;
+ 	case REF_GL:
+ 	{
+ 		string safe;
+ 
++		vid_vulkan = false;
++		glw_state.software = false;
+ 		if( !glw_state.safe && Sys_GetParmFromCmdLine( "-safegl", safe ))
+ 			glw_state.safe = bound( SAFE_NO, Q_atoi( safe ), SAFE_DONTCARE );
+ 
+@@ -480,12 +456,20 @@ qboolean R_Init_Video( ref_graphic_apis_t type )
+ 
+ 	retval = VID_SetMode();
+ 	if( !retval )
++	{
++		if( vid_vulkan )
++		{
++			SDL_Vulkan_UnloadLibrary();
++			vid_vulkan = false;
++		}
+ 		return false;
++	}
+ 
+ 	switch( type )
+ 	{
+ 	case REF_SOFTWARE:
+ 	case REF_D3D:
++	case REF_VULKAN:
+ 		break;
+ 	case REF_GL:
+ 		ref.dllFuncs.GL_InitExtensions();
+@@ -513,6 +497,12 @@ void R_Free_Video( void )
+ 		host.hWnd = NULL;
+ 	}
+ 
++	if( vid_vulkan )
++	{
++		SDL_Vulkan_UnloadLibrary();
++		vid_vulkan = false;
++	}
++
+ 	refState.window_mode = WINDOW_MODE_WINDOWED;
+ 
+ 	R_FreeVideoModes();
+@@ -851,7 +841,7 @@ qboolean VID_SetMode( void )
+ 	if( screen_width < VID_MIN_WIDTH || screen_height < VID_MIN_HEIGHT )
+ 	{
+ 		screen_width = vid_state.prev_width;
+-		screen_width = vid_state.prev_height;
++		screen_height = vid_state.prev_height;
+ 	}
+ 
+ #if XASH_MOBILE_PLATFORM
+@@ -863,6 +853,12 @@ qboolean VID_SetMode( void )
+ #endif
+ 
+ 	window_mode_t window_mode = bound( 0, vid_fullscreen.value, WINDOW_MODE_COUNT - 1 );
++	if( host.hWnd && window_mode == WINDOW_MODE_WINDOWED && refState.window_mode != WINDOW_MODE_WINDOWED &&
++		vid_state.windowed_width && vid_state.windowed_height )
++	{
++		screen_width = vid_state.windowed_width;
++		screen_height = vid_state.windowed_height;
++	}
+ 	SetBits( gl_vsync.flags, FCVAR_CHANGED );
+ 
+ 	rserr_t err = R_ChangeDisplaySettings( screen_width, screen_height, window_mode );
+@@ -933,7 +929,7 @@ static qboolean VID_GetDisplayBounds( SDL_DisplayID display_id, SDL_Window *hWnd
+ 	return true;
+ }
+ 
+-static rserr_t VID_SetScreenResolution( int width, int height, window_mode_t window_mode, window_mode_t prev_window_mode )
++static rserr_t VID_SetScreenResolution( int width, int height, window_mode_t window_mode )
+ {
+ 	const SDL_DisplayID display_id = SDL_GetDisplayForWindow( host.hWnd );
+ 	int out_width, out_height;
+@@ -941,64 +937,25 @@ static rserr_t VID_SetScreenResolution( int width, int height, window_mode_t win
+ 	switch( window_mode )
+ 	{
+ 	case WINDOW_MODE_BORDERLESS:
+-	{
+-		if( !SDL_SetWindowFullscreen( host.hWnd, false ))
++		if( !SDL_SetWindowFullscreenMode( host.hWnd, NULL ) ||
++			!SDL_SetWindowFullscreen( host.hWnd, true ) ||
++			!SDL_SyncWindow( host.hWnd ))
+ 		{
+-			Con_PrintSDLError( "SDL_SetWindowFullscreen" );
+-
+-			// there is no "invalid mode" for borderless fullscreen as there is
+-			// no video mode change to begin with
+-			return rserr_invalid_fullscreen;
+-		}
+-		if( !SDL_SetWindowBordered( host.hWnd, false ))
+-		{
+-			Con_PrintSDLError( "SDL_SetWindowBordered" );
+-
++			Con_PrintSDLError( "SDL desktop fullscreen" );
+ 			return rserr_invalid_fullscreen;
+ 		}
+ 		break;
+-	}
+ 	case WINDOW_MODE_FULLSCREEN:
+ 	{
+-		const SDL_DisplayMode want = { .w = width, .h = height };
+-		SDL_DisplayMode       **modes;
+-		const SDL_DisplayMode *got = 0;
+-		int mode_count;
+-
+-		// return "invalid mode" if we are switching between video modes in fullscreen mode
+-		// or "invalid fullscreen" if we are switching from windowed to fullscreen
+-		const rserr_t appropriate_err = prev_window_mode == WINDOW_MODE_WINDOWED ? rserr_invalid_fullscreen : rserr_invalid_mode;
+-
+-		modes = SDL_GetFullscreenDisplayModes( display_id, &mode_count );
+-		for( int i = 0; i < mode_count; i++ )
+-		{
+-			if( modes[i]->w == want.w && modes[i]->h == want.h )
+-			{
+-				got = modes[i];
+-				break;
+-			}
+-		}
+-		if( !got )
++		SDL_DisplayMode mode;
++		if( !SDL_GetClosestFullscreenDisplayMode( display_id, width, height, 0.0f, true, &mode ) ||
++			!SDL_SetWindowFullscreenMode( host.hWnd, &mode ) ||
++			!SDL_SetWindowFullscreen( host.hWnd, true ) ||
++			!SDL_SyncWindow( host.hWnd ))
+ 		{
+-			// Fallback to native
+-			got = SDL_GetDesktopDisplayMode( display_id );
+-		}
+-
+-		if( !SDL_SetWindowFullscreenMode( host.hWnd, got ))
+-		{
+-			Con_PrintSDLError( "SDL_SetWindowFullscreenMode" );
+-			SDL_free( modes );
+-			return appropriate_err;
+-		}
+-
+-		if( !SDL_SetWindowFullscreen( host.hWnd, true ))
+-		{
+-			Con_PrintSDLError( "SDL_SetWindowFullscreen" );
+-			SDL_free( modes );
+-			return appropriate_err;
++			Con_PrintSDLError( "SDL exclusive fullscreen" );
++			return rserr_invalid_fullscreen;
+ 		}
+-
+-		SDL_free( modes );
+ 		break;
+ 	}
+ 	case WINDOW_MODE_WINDOWED:
+@@ -1064,17 +1021,34 @@ static rserr_t VID_SetScreenResolution( int width, int height, window_mode_t win
+ 
+ rserr_t R_ChangeDisplaySettings( int width, int height, window_mode_t window_mode )
+ {
+-	rserr_t err;
+-
+-	if( !host.hWnd )
++	const qboolean creating = host.hWnd == NULL;
++	if( creating )
+ 	{
+-		// create window if not exists
+-		if( !VID_CreateWindow( width, height, window_mode ))
++		if( !VID_CreateWindow( width, height ))
+ 			return rserr_invalid_mode;
++		SDL_GetWindowSize( host.hWnd, &vid_state.windowed_width, &vid_state.windowed_height );
++	}
++
++	if( creating && window_mode == WINDOW_MODE_WINDOWED )
++	{
++		SDL_GetWindowSize( host.hWnd, &width, &height );
++		VID_SaveWindowSize( width, height );
+ 	}
+ 	else
+ 	{
+-		err = VID_SetScreenResolution( width, height, window_mode, refState.window_mode );
++		rserr_t err = VID_SetScreenResolution( width, height, window_mode );
++		if( err == rserr_invalid_fullscreen && window_mode == WINDOW_MODE_FULLSCREEN )
++		{
++			Con_Reportf( S_WARN "Exclusive fullscreen unavailable, trying borderless desktop mode\n" );
++			window_mode = WINDOW_MODE_BORDERLESS;
++			err = VID_SetScreenResolution( width, height, window_mode );
++		}
++		if( err == rserr_invalid_fullscreen && window_mode == WINDOW_MODE_BORDERLESS )
++		{
++			Con_Reportf( S_WARN "Borderless desktop mode unavailable, returning to windowed mode\n" );
++			window_mode = WINDOW_MODE_WINDOWED;
++			err = VID_SetScreenResolution( width, height, window_mode );
++		}
+ 		if( err != rserr_ok )
+ 			return err;
+ 	}
+@@ -1088,6 +1062,9 @@ rserr_t R_ChangeDisplaySettings( int width, int height, window_mode_t window_mod
+ 		refState.desktopBitsPixel = SDL_BITSPERPIXEL( display_mode->format );
+ 
+ 	refState.window_mode = window_mode;
++	Cvar_DirectSetValue( &vid_fullscreen, window_mode );
++	if( creating )
++		VID_Info_f();
+ 
+ 	return rserr_ok;
+ }
+diff --git a/engine/wscript b/engine/wscript
+index dafbf490bd24a486e08f0296d4362a2424c8bde5..368e84996a423c7f7c122615a249da1d24999856 100644
+--- a/engine/wscript
++++ b/engine/wscript
+@@ -371,8 +371,8 @@ def build(bld):
+ 			)
+ 			paths = [fs_tg.link_task.outputs[0].parent.abspath()]
+ 
+-			if bld.env.LIBPATH_SDL2:
+-				paths += bld.env.LIBPATH_SDL2
++			if bld.env.XASH_SDL:
++				paths += bld.env['LIBPATH_SDL%d' % bld.env.XASH_SDL]
+ 
+ 			tg.ut_paths = os.pathsep.join(paths) + os.pathsep
+ 

@@ -1,0 +1,40 @@
+diff --git a/3rdparty/mbedtls/xash_psa_config.h b/3rdparty/mbedtls/xash_psa_config.h
+index 9e03a524daa2ea6bccdd93c14c9ee88143b5b381..b27ed12569f1deff6d680e18a644499087d4809c 100644
+--- a/3rdparty/mbedtls/xash_psa_config.h
++++ b/3rdparty/mbedtls/xash_psa_config.h
+@@ -57,7 +57,6 @@
+ #undef PSA_WANT_ECC_BRAINPOOL_P_R1_512
+ #undef PSA_WANT_ECC_SECP_K1_256
+ #undef PSA_WANT_ECC_MONTGOMERY_448
+-#undef PSA_WANT_ECC_SECP_R1_521
+ #undef PSA_WANT_DH_RFC7919_2048
+ #undef PSA_WANT_DH_RFC7919_3072
+ #undef PSA_WANT_DH_RFC7919_4096
+diff --git a/engine/common/http/net_http_tls.c b/engine/common/http/net_http_tls.c
+index 0e929a7e49a23f1d1ec3965dbaf222f8646722d3..f99773dd61e69fab85473c7edc00f78a72bb110c 100644
+--- a/engine/common/http/net_http_tls.c
++++ b/engine/common/http/net_http_tls.c
+@@ -180,15 +180,17 @@ tlsctx_t *HTTP_TlsNew( int socket, const char *hostname )
+ 	}
+ 
+ 	int authmode = MBEDTLS_SSL_VERIFY_REQUIRED;
+-	if( http_tls_insecure.value != 0 || !g_tls.has_ca )
++	if( http_tls_insecure.value != 0 )
+ 	{
+-		if( !g_tls.has_ca )
+-			Con_Printf( S_WARN "TLS: no CA bundle loaded, peer cert will not be verified\n" );
+-		else
+-			Con_Printf( S_WARN "TLS: http_tls_insecure is set, peer cert will not be verified\n" );
+-
++		Con_Printf( S_WARN "TLS: http_tls_insecure is set, peer cert will not be verified\n" );
+ 		authmode = MBEDTLS_SSL_VERIFY_NONE;
+ 	}
++	else if( !g_tls.has_ca )
++	{
++		Con_Printf( S_ERROR "TLS: no CA bundle loaded, cannot verify peer certificate\n" );
++		HTTP_TlsFree( ctx );
++		return NULL;
++	}
+ 
+ 	mbedtls_ssl_conf_authmode( &ctx->conf, authmode );
+ 	mbedtls_ssl_conf_ca_chain( &ctx->conf, &g_tls.cacert, NULL );

@@ -1,0 +1,202 @@
+diff --git a/engine/common/mod_bmodel.c b/engine/common/mod_bmodel.c
+index d1fe48e26007fc17151c854edcc6a9a66d1782a6..517a704100080503506ab8c16ac2cd0ec1c12530 100644
+--- a/engine/common/mod_bmodel.c
++++ b/engine/common/mod_bmodel.c
+@@ -1081,6 +1081,29 @@ static void Mod_DecompressPVS( byte *const out, const byte *in, size_t visbytes
+ 	}
+ }
+ 
++// Validate map-provided visibility before any PVS or PHS consumer reads it.
++static qboolean Mod_ValidatePVS( const byte *in, size_t inbytes, size_t visbytes )
++{
++	size_t written = 0;
++	size_t pos = 0;
++
++	while( written < visbytes )
++	{
++		if( pos >= inbytes )
++			return false;
++		if( in[pos++] )
++		{
++			written++;
++			continue;
++		}
++		if( pos >= inbytes || in[pos] == 0 )
++			return false;
++		size_t run = in[pos++];
++		written += Q_min( run, visbytes - written );
++	}
++	return true;
++}
++
+ static size_t Mod_CompressPVS( byte *const out, const byte *in, size_t inbytes )
+ {
+ 	byte *dst = out;
+@@ -3578,12 +3601,26 @@ static void Mod_LoadNodes( model_t *mod, dbspmodel_t *bmod )
+ 	Mod_SetParent( mod, mod->nodes, NULL );
+ }
+ 
++static qboolean Mod_SetLeafVis( const model_t *mod, const dbspmodel_t *bmod, mleaf_t *leaf, int offset )
++{
++	leaf->compressed_vis = NULL;
++	// The solid leaf has no PVS, even if its visofs is invalid.
++	if( offset == -1 || ( bmod->isworld && leaf->cluster < 0 ))
++		return true;
++
++	if( offset < 0 || !mod->visdata || (size_t)offset >= bmod->visdatasize )
++		return false;
++
++	leaf->compressed_vis = mod->visdata + offset;
++	return true;
++}
++
+ /*
+ =================
+ Mod_LoadLeafs
+ =================
+ */
+-static void Mod_LoadLeafs( model_t *mod, dbspmodel_t *bmod )
++static qboolean Mod_LoadLeafs( model_t *mod, dbspmodel_t *bmod )
+ {
+ 	mleaf_t	*out;
+ 	int	visclusters = 0;
+@@ -3648,19 +3685,21 @@ static void Mod_LoadLeafs( model_t *mod, dbspmodel_t *bmod )
+ 
+ 			if( out->cluster >= visclusters )
+ 				out->cluster = -1;
+-
+-			// ignore visofs errors on leaf 0 (solid)
+-			if( p >= 0 && out->cluster >= 0 && mod->visdata )
+-			{
+-				if( p < bmod->visdatasize )
+-					out->compressed_vis = mod->visdata + p;
+-				else Con_Reportf( S_WARN "Mod_LoadLeafs: invalid visofs for leaf #%i\n", i );
+-			}
+ 		}
+ 		else out->cluster = -1; // no visclusters on bmodels
+ 
+-		if( p == -1 ) out->compressed_vis = NULL;
+-		else out->compressed_vis = mod->visdata + p;
++		if( !Mod_SetLeafVis( mod, bmod, out, p ))
++		{
++			Con_Printf( S_ERROR "%s: invalid visofs %i for leaf #%i in %s\n", __func__, p, i, mod->name );
++			return false;
++		}
++
++		if( bmod->isworld && out->compressed_vis &&
++			!Mod_ValidatePVS( out->compressed_vis, bmod->visdatasize - (size_t)p, world.visbytes ))
++		{
++			Con_Printf( S_ERROR "%s: invalid visibility data for leaf #%i in %s\n", __func__, i, mod->name );
++			return false;
++		}
+ 
+ 		// gl underwater warp
+ 		if( out->contents != CONTENTS_EMPTY )
+@@ -3679,6 +3718,8 @@ static void Mod_LoadLeafs( model_t *mod, dbspmodel_t *bmod )
+ 	// do some final things for world
+ 	if( bmod->isworld && Mod_CheckWaterAlphaSupport( mod, bmod ))
+ 		SetBits( world.flags, FWORLD_WATERALPHA );
++
++	return true;
+ }
+ 
+ /*
+@@ -4278,7 +4319,8 @@ static qboolean Mod_LoadBmodelLumps( model_t *mod, byte *mod_base, size_t buffer
+ 	Mod_LoadSurfaces( mod, bmod );
+ 	Mod_LoadLighting( mod, bmod );
+ 	Mod_LoadMarkSurfaces( mod, bmod );
+-	Mod_LoadLeafs( mod, bmod );
++	if( !Mod_LoadLeafs( mod, bmod ))
++		return false; // Mod_LoadModel releases the model pool and file before Host_Error
+ 	Mod_LoadNodes( mod, bmod );
+ 	Mod_LoadClipnodes( mod, bmod );
+ 
+@@ -4456,7 +4498,11 @@ void Mod_LoadBrushModel( model_t *mod, void *buffer, size_t buffersize, qboolean
+ 
+ 	// loading all the lumps into heap
+ 	if( !Mod_LoadBmodelLumps( mod, buffer, buffersize, world.loading ))
++	{
++		// Host_Error can abort the frame before Mod_LoadWorld returns.
++		world.loading = false;
+ 		return; // there were errors
++	}
+ 
+ 	if( world.loading ) worldmodel = mod;
+ 
+@@ -4731,9 +4777,62 @@ static void Test_Mod_FrameIndexCalculation( void )
+ 	TASSERT_EQi( Q_toupper( '9' ) - '0', 9 );
+ }
+ 
++static void Test_Mod_SetLeafVis( void )
++{
++	byte data[] = { 0x81, 0x40 };
++	model_t mod = { .visdata = data };
++	dbspmodel_t bmod = { .isworld = true, .visdatasize = sizeof( data ) };
++	mleaf_t leaf = { .cluster = 0 };
++
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, 0 ) && leaf.compressed_vis == data );
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, 1 ) && leaf.compressed_vis == data + 1 );
++	TASSERT( !Mod_SetLeafVis( &mod, &bmod, &leaf, 2 ) && !leaf.compressed_vis );
++	TASSERT( !Mod_SetLeafVis( &mod, &bmod, &leaf, -2 ) && !leaf.compressed_vis );
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, -1 ) && !leaf.compressed_vis );
++
++	leaf.cluster = -1;
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, -2 ) && !leaf.compressed_vis );
++	bmod.isworld = false;
++	TASSERT( !Mod_SetLeafVis( &mod, &bmod, &leaf, -2 ) && !leaf.compressed_vis );
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, 0 ) && leaf.compressed_vis == data );
++	mod.visdata = NULL;
++	TASSERT( !Mod_SetLeafVis( &mod, &bmod, &leaf, 0 ) && !leaf.compressed_vis );
++	mod.visdata = data;
++	bmod.visdatasize = 0;
++	TASSERT( !Mod_SetLeafVis( &mod, &bmod, &leaf, 0 ) && !leaf.compressed_vis );
++	mod.visdata = NULL;
++	TASSERT( Mod_SetLeafVis( &mod, &bmod, &leaf, -1 ) && !leaf.compressed_vis );
++}
++
++static void Test_Mod_ValidatePVS( void )
++{
++	const byte valid[] = { 0x81, 0, 2, 0x40 };
++	const byte expected[] = { 0x81, 0, 0, 0x40 };
++	const byte truncated[] = { 0x81, 0 };
++	const byte zero_run[] = { 0x81, 0, 0 };
++	const byte overlong_run[] = { 0, 255 };
++	byte decoded[sizeof( expected )];
++
++	TASSERT( Mod_ValidatePVS( valid, sizeof( valid ), sizeof( decoded )));
++	Mod_DecompressPVS( decoded, valid, sizeof( decoded ));
++	TASSERT( !memcmp( decoded, expected, sizeof( decoded )));
++	TASSERT( !Mod_ValidatePVS( truncated, sizeof( truncated ), sizeof( decoded )));
++	TASSERT( !Mod_ValidatePVS( zero_run, sizeof( zero_run ), sizeof( decoded )));
++	TASSERT( !Mod_ValidatePVS( valid, 0, sizeof( decoded )));
++	TASSERT( Mod_ValidatePVS( overlong_run, sizeof( overlong_run ), sizeof( decoded )));
++	Mod_DecompressPVS( decoded, overlong_run, sizeof( decoded ));
++	for( size_t i = 0; i < sizeof( decoded ); i++ )
++		TASSERT( decoded[i] == 0 );
++	Mod_DecompressPVS( decoded, NULL, sizeof( decoded ));
++	for( size_t i = 0; i < sizeof( decoded ); i++ )
++		TASSERT( decoded[i] == 0xff );
++}
++
+ void Test_RunModBmodel( void )
+ {
+ 	TRUN( Test_Mod_NameImpliesTextureIsAnimated() );
+ 	TRUN( Test_Mod_FrameIndexCalculation() );
++	TRUN( Test_Mod_SetLeafVis() );
++	TRUN( Test_Mod_ValidatePVS() );
+ }
+ #endif
+diff --git a/engine/common/mod_studio.c b/engine/common/mod_studio.c
+index b6d2327cbd63f0ed4ea8f5a8b9e9a9a5da4d6740..389bd13c344002013367e00bb60633c9f2caebaf 100644
+--- a/engine/common/mod_studio.c
++++ b/engine/common/mod_studio.c
+@@ -1175,7 +1175,8 @@ void Mod_LoadStudioModel( model_t *mod, void *buffer, size_t buffersize, qboolea
+ 		studiohdr_t *thdr = R_StudioLoadHeader( mod, buffer2, size2_len );
+ 
+ 		// NOTE: keep phdr->length + size1 + size2 from wrapping
+-		if( thdr != NULL && Mod_StudioTexSizes( thdr, size2_len, &size1, &size2 ) &&
++		if( thdr != NULL && thdr->length >= (int32_t)sizeof( *thdr ) && thdr->length <= size2_len &&
++			Mod_StudioTexSizes( thdr, thdr->length, &size1, &size2 ) &&
+ 			size1 + size2 <= SIZE_MAX - (size_t)phdr->length )
+ 		{
+ 			// TODO: Mod_StudioLoadTextures will crash if passed a merged studio model!

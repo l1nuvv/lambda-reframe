@@ -1,0 +1,47 @@
+--- a/scripts/update_deps.py
++++ b/scripts/update_deps.py
+@@ -472,32 +472,18 @@
+                 print("Failed to fetch {} on all retries.".format(self.url))
+                 raise e
+ 
+-    def Checkout(self):
+-        if VERBOSE:
+-            print('Checking out {n} in {d}'.format(n=self.name, d=self.repo_dir))
+-
+-        if os.path.exists(os.path.join(self.repo_dir, '.git')):
+-            url_changed = command_output(['git', 'config', '--get', 'remote.origin.url'], self.repo_dir).strip() != self.url
+-        else:
+-            url_changed = False
+-
+-        if self._args.do_clean_repo or url_changed:
+-            if os.path.isdir(self.repo_dir):
+-                if VERBOSE:
+-                    print('Clearing directory {d}'.format(d=self.repo_dir))
+-                shutil.rmtree(self.repo_dir, onerror = on_rm_error)
+-        if not os.path.exists(os.path.join(self.repo_dir, '.git')):
+-            self.Clone()
+-        self.Fetch()
+-        if len(self._args.ref):
+-            command_output(['git', 'checkout', self._args.ref], self.repo_dir)
+-        else:
+-            command_output(['git', 'checkout', self.commit], self.repo_dir)
+-
+-        if VERBOSE:
+-            print(command_output(['git', 'status'], self.repo_dir))
+-
+-
++    def Checkout(self):
++        revision = self._args.ref or self.commit
++        make_or_exist_dirs(self.repo_dir)
++        if not os.path.exists(os.path.join(self.repo_dir, '.git')):
++            command_output(['git', 'init'], self.repo_dir)
++        if subprocess.run(['git', 'cat-file', '-e', revision + '^{commit}'], cwd=self.repo_dir,
++                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
++            command_output(['git', 'checkout', '--detach', revision], self.repo_dir)
++        else:
++            command_output(['git', 'fetch', '--depth=1', self.url, revision], self.repo_dir)
++            command_output(['git', 'checkout', '--detach', 'FETCH_HEAD'], self.repo_dir)
++
+     def DownloadAndExtractArtifact(self):
+         """Download and extract file located at given url."""
+ 

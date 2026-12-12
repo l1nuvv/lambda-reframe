@@ -1,0 +1,47 @@
+{
+  "repositories": {
+    "engine": {
+      "url": "https://github.com/FWGS/xash3d-fwgs.git",
+      "base": "e9b94dc1a89bcd8867e2d16b37cd6f1cbd4dbd1c"
+    },
+    "sdk/hlsdk-portable": {
+      "url": "https://github.com/FWGS/hlsdk-portable.git",
+      "base": "a5049a40ec852ea01d0f38f167e7c3227a850ccf"
+    },
+    "reference/valve-halflife": {
+      "url": "https://github.com/ValveSoftware/halflife.git",
+      "base": "b1b5cf5892918535619b2937bb927e46cb097ba1"
+    }
+  },
+  "engine_delta_sha256": "5ecc1a2da144d3388667e6c791dec6598510a184c45bbfe0d33646213aabfca6",
+  "archives": {
+    "https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip": "f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a",
+    "https://github.com/libsdl-org/sdl2-compat/releases/download/release-2.32.74/sdl2-compat-2.32.74-win32-x86.zip": "538ea7ad3d155970c8efd4b1e282565753426815c28080a1255cd22102dde698",
+    "https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-devel-3.4.18-VC.zip": "78d84602ae616cfe26b33a73b7d3b9b6b56e8a6650e53d92c9c6ca938f747acd",
+    "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip": "af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e"
+  },
+  "optional_vvl": {
+    "url": "https://github.com/KhronosGroup/Vulkan-ValidationLayers.git",
+    "base": "b9d4f9ead8d97c1bb0d174ea07d8aed8273818a5",
+    "update_deps_sha256": "bc46da90b4d7b13d83bb7f816ae343d3f5aae1735644cc2b9491a17a4f4d5123",
+    "e-win32": {
+      "mimalloc": "30b2d9d89099bee08e9f67a1ffb3e12e7ba45227",
+      "SPIRV-Headers": "ad9184e76a66b1001c29db9b0a3e87f646c64de0",
+      "SPIRV-Tools": "0539c81f69a3daeb706fd3477dca61435b475156",
+      "Vulkan-Headers": "8864cdc896bbc2a9b6eb36b3218fc9ef57908d77",
+      "Vulkan-Utility-Libraries": "a96bd4933c6adfc21329d15e9999791a0153bbf3"
+    }
+  },
+  "toolchain": {
+    "target": "Windows x86",
+    "git": "2.54.0.windows.1",
+    "python": "3.13.13",
+    "waf": "2.1.9",
+    "msvc_toolset": "14.52.37025 HostX64/x86",
+    "windows_sdk": "10.0.26100.0",
+    "vulkan_headers": "1.4.363",
+    "shaderc": "v2026.4",
+    "spirv_tools": "v2026.4",
+    "cpu_tests_gcc": "16.1.0"
+  }
+}

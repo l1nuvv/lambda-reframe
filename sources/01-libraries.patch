@@ -1,0 +1,84 @@
+diff --git a/3rdparty/libogg/libogg b/3rdparty/libogg/libogg
+index 7cf42ea17aef7bc1b7b21af70724840a96c2e7d0..be05b13e98b048f0b5a0f5fa8ce514d56db5f822 160000
+--- a/3rdparty/libogg/libogg
++++ b/3rdparty/libogg/libogg
+@@ -1 +1 @@
+-Subproject commit 7cf42ea17aef7bc1b7b21af70724840a96c2e7d0
++Subproject commit be05b13e98b048f0b5a0f5fa8ce514d56db5f822
+diff --git a/3rdparty/mainui b/3rdparty/mainui
+index 8981066ab977758653751e54e9083f289c0c3503..d99f745f8b7197a5ea7e3085563d0af9c2f9bed0 160000
+--- a/3rdparty/mainui
++++ b/3rdparty/mainui
+@@ -1 +1 @@
+-Subproject commit 8981066ab977758653751e54e9083f289c0c3503
++Subproject commit d99f745f8b7197a5ea7e3085563d0af9c2f9bed0
+diff --git a/3rdparty/miniz/miniz.c b/3rdparty/miniz/miniz.c
+index 94cb70d574ac423b3f94054e23d077dc4fc11722..54fc5f39ef444e7cfd768ca8e46cee12684dc4c1 100644
+--- a/3rdparty/miniz/miniz.c
++++ b/3rdparty/miniz/miniz.c
+@@ -3814,7 +3814,7 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
+         if (cdir_size < (mz_uint64)pZip->m_total_files * MZ_ZIP_CENTRAL_DIR_HEADER_SIZE)
+             return mz_zip_set_error(pZip, MZ_ZIP_INVALID_HEADER_OR_CORRUPTED);
+ 
+-        if ((cdir_ofs + (mz_uint64)cdir_size) > pZip->m_archive_size)
++        if (cdir_size> pZip->m_archive_size || cdir_ofs > pZip->m_archive_size - cdir_size)
+             return mz_zip_set_error(pZip, MZ_ZIP_INVALID_HEADER_OR_CORRUPTED);
+ 
+         if (eocd_ofs < cdir_ofs + cdir_size)
+diff --git a/3rdparty/miniz/miniz.h b/3rdparty/miniz/miniz.h
+index 45ee4c15691d2cbfdc63ab11531a69e1e8b99acb..d8244d085b6d2353e7056045c5aff4bd11c143c6 100644
+--- a/3rdparty/miniz/miniz.h
++++ b/3rdparty/miniz/miniz.h
+@@ -1,7 +1,7 @@
+ #ifndef MINIZ_EXPORT
+ #define MINIZ_EXPORT
+ #endif
+-/* miniz.c 3.1.0 - public domain deflate/inflate, zlib-subset, ZIP reading/writing/appending, PNG writing
++/* miniz.c 3.1.2 - public domain deflate/inflate, zlib-subset, ZIP reading/writing/appending, PNG writing
+    See "unlicense" statement at the end of this file.
+    Rich Geldreich <richgel99@gmail.com>, last updated Oct. 13, 2013
+    Implements RFC 1950: http://www.ietf.org/rfc/rfc1950.txt and RFC 1951: http://www.ietf.org/rfc/rfc1951.txt
+@@ -286,11 +286,11 @@ extern "C"
+         MZ_DEFAULT_COMPRESSION = -1
+     };
+ 
+-#define MZ_VERSION "11.3.1"
+-#define MZ_VERNUM 0xB301
++#define MZ_VERSION "11.3.2"
++#define MZ_VERNUM 0xB302
+ #define MZ_VER_MAJOR 11
+ #define MZ_VER_MINOR 3
+-#define MZ_VER_REVISION 1
++#define MZ_VER_REVISION 2
+ #define MZ_VER_SUBREVISION 0
+ 
+ #ifndef MINIZ_NO_ZLIB_APIS
+diff --git a/3rdparty/opus/opus b/3rdparty/opus/opus
+index 82ac57d9f1aaf575800cf17373348e45b7ce6c0d..22244de5a79bd1d6d623c32e72bf1954b56235be 160000
+--- a/3rdparty/opus/opus
++++ b/3rdparty/opus/opus
+@@ -1 +1 @@
+-Subproject commit 82ac57d9f1aaf575800cf17373348e45b7ce6c0d
++Subproject commit 22244de5a79bd1d6d623c32e72bf1954b56235be
+diff --git a/3rdparty/opus/wscript b/3rdparty/opus/wscript
+index 28bb5d179a2199a2617980e8f3e1b502fa83a717..b9c641c5e9b61017a294d39c5afa2b7fa188c896 100644
+--- a/3rdparty/opus/wscript
++++ b/3rdparty/opus/wscript
+@@ -110,6 +110,8 @@ def build(bld):
+ 		'opus/src/repacketizer_demo.c',
+ 		'opus/src/opus_demo.c',
+ 		'opus/src/opus_compare.c',
++		'opus/src/qext_compare.c',
++		'opus/celt/mini_kfft.c',
+ 		'opus/celt/opus_custom_demo.c'
+ 	])
+ 
+@@ -128,7 +130,7 @@ def build(bld):
+ 			'opus/celt/x86/x86cpu.c']
+ 		includes += ['opus/silk/x86', 'opus/celt/x86']
+ 
+-	defines = ['OPUS_BUILD', 'FLOAT_APPROX', 'PACKAGE_VERSION="1.4.0"', 'CUSTOM_MODES', 'ENABLE_HARDENING']
++	defines = ['OPUS_BUILD', 'FLOAT_APPROX', 'PACKAGE_VERSION="1.6.1"', 'CUSTOM_MODES', 'ENABLE_HARDENING']
+ 
+ 	bld.stlib(
+ 		source = sources,
