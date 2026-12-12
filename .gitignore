@@ -1,0 +1,9 @@
+# Independent upstream checkouts pinned in docs/modernization/01-foundation.md
+/engine/
+/reference/
+/sdk/
+
+# Local toolchain dependencies, build output, logs and game data
+/deps/
+/.baseline/
+/run/
