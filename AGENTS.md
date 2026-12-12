@@ -1,43 +1,90 @@
-# Работа в ModernHalfLife
+# Lambda Reframe
 
-## Границы задачи
+## Scope and authority
 
-- Работай в `E:/Code/ModernHalfLife`. Сборки, зависимости, стенды, журналы и временные файлы проекта держи на E:. Старый каталог на C: служит только для совместимости с открытым сеансом.
-- Определи цель по запросу с учётом уточнений и действующих ограничений. Отличай реализацию по мастер-плану от самостоятельного поручения.
-- Анализ, документация, инфраструктура и обслуживание инструментов сами по себе не открывают и не закрывают карточки, не меняют очередь и не разрешают параллельную реализацию другого пункта.
-- После смены сессии или сжатия контекста сверь запрос, рабочие деревья и нужные свидетельства заново. Для плановой работы восстанови ID и незавершённый критерий по 07. Сводка служит указателем.
+Work in `E:/Code/ModernHalfLife`. Keep builds, dependencies, runtime copies, logs and temporary files on
+drive E. The old C: path is for session compatibility only.
 
-## Модернизация по плану
+Follow the latest request, clarifications and constraints. Within scope, make reversible technical
+decisions, edit code and run routine builds, tests and diagnostics without asking again. Changes to scope,
+architecture contracts, product goals, compatibility commitments or queue order require user approval.
 
-- Веди строго один пункт без исключений. В [07](docs/modernization/07-master-plan.md#now) прочти текущее состояние, правила, нужную карточку и прямые входы. Старые записи отражают свою дату.
-- До реализации проверь все зависимости «После» (диапазоны включительно), необходимые решения пользователя и каждый критерий приёмки.
-- Если обязательный вход не готов, укажи, чего не хватает. Не начинай зависимую работу и не переключайся самовольно на другой ID.
-- Доведи выбранный пункт до полной реализации и проверь каждый критерий. Сначала запиши результаты по ID в 07, только затем закрывай. Сохраняй историю, при изменении статуса обновляй шапку и журнал.
-- При внешнем блокере зафиксируй в 07 точную причину, непроверенные критерии и условие продолжения. Оставь пункт открытым. Пока он не закрыт, не начинай следующий.
+Create archives, packages or standalone candidates only on explicit request for them or a release. Push
+requires separate permission.
 
-## Где искать сведения
+## Master plan
 
-Ищи по ID, заголовку или символу. Читай только относящиеся к задаче разделы и сверяй исторические рецепты с текущим деревом.
+Distinguish standalone requests from planned implementation. Standalone analysis, documentation,
+infrastructure and tooling tasks do not open or close cards, change the queue or authorize a second ID.
 
-- [01](docs/modernization/01-foundation.md) — источники, ревизии, зависимости и права. [02](docs/modernization/02-build-and-run.md) — сборка и запуск.
-- [03](docs/modernization/03-architecture.md) — контракты модулей. [04](docs/modernization/04-technical-audit.md) — выводы аудита и риски.
-- [05](docs/modernization/05-modernization-roadmap.md) — продукт и этапы. [06](docs/modernization/06-baseline-verification.md) — условия и свидетельства прогонов.
-- [07](docs/modernization/07-master-plan.md) — очередь, решения, зависимости, критерии и статусы. [08](docs/modernization/08-quality-of-life-catalog.md) — кандидаты QoL.
-- [09](docs/modernization/09-mcp-server-design.md#implemented) — ТЗ и границы Xash MCP. [README](tools/xash-mcp/README.md) — подключение и примеры.
+[Plan 07](docs/modernization/07-master-plan.md#now) governs order, status, decisions, dependencies and
+acceptance. Work on exactly one ID, including subtasks, fixes and diagnostics needed to finish it.
 
-## Рабочие деревья и проверка
+- Before implementation, read the current state, applicable rules, card and direct inputs. Review every
+  acceptance criterion. Confirm required user decisions and all dependencies listed under "After"
+  (inclusive ranges). Trace earlier history only for gaps, conflicts or regressions.
+- Identify missing prerequisites and stop dependent work. For external blockers, record the exact cause,
+  evidence, unverified criteria and resumption conditions under the ID in 07. Keep the card open and never
+  advance until closure.
+- Complete implementation, verify every criterion and record results and evidence levels under the ID in
+  07 before closing. Preserve history. Update the header and change log whenever status or priority
+  changes.
 
-- Корень, `engine`, `sdk/hlsdk-portable` и `reference/valve-halflife` — независимые Git-репозитории. Reference используй для сверки. Корневой статус не охватывает вложенные деревья.
-- До и после работы для затронутых checkout проверь корень, HEAD, статус, нужные diff и новые файлы, включая затронутые подмодули. Отделяй свои изменения от исходных.
-- Сохраняй чужие правки. Не очищай и не откатывай их.
-- Пиши заголовок и тело каждого коммита на английском языке. Используй Conventional Commits в формате `type(scope): description` или `type: description`. Выбирай тип по смыслу изменения (`feat`, `fix`, `build`, `chore`, `docs`, `refactor`, `perf`, `test`, `ci`, `style`, `revert`). Для плановой работы указывай ID карточки в описании, например `docs: AR-003 document error handling boundaries`.
-- После каждого завершённого этапа (в плане — закрытого пункта) без повторного запроса делай отдельный локальный коммит в корне. Включай только изменения этапа, включая результаты проверок и обновление 07 для плановой работы. Для вложенных исходников соблюдай AR-008 из [sources/README.md](sources/README.md), обновляй патчи и lock при изменении исходников и проверяй восстановимость. Перед коммитом проверь staged diff, после — HEAD и статус. Сообщи хеш и остаток изменений. Без изменений пустой коммит не нужен. Push требует отдельного разрешения.
-- Выбирай Skill по текущему действию. Для Waf, SDK, тестов и диагностики сборки — [xash-build-test](.agents/skills/xash-build-test/SKILL.md).
-- Для игровых и визуальных проверок — [xash-runtime-verification](.agents/skills/xash-runtime-verification/SKILL.md). Подключай второй навык только при переходе к его задаче.
-- Сверяй доступные схемы `tools/list` с [сервером](tools/xash-mcp/server.py) и [реализацией](tools/xash-mcp/project.py). Если MCP не покрывает сценарий, используй прямые команды в тех же границах.
-- Выбирай минимальные цели сборки и регрессию по изменению и критерию. Переиспользуй пригодные артефакты. Не запускай сборку или игру для формальности.
-- Создавай архивы, пакеты и standalone-кандидаты только по прямому запросу на них или релиз.
-- Игру запускай только в изолированной копии на E: без личных конфигов и сохранений, по умолчанию с `-nosound`. Для проверки самого звука соблюдай минимальную громкость.
-- Проверь происхождение и фактическую загрузку нужных бинарников, профиль и активный backend. При fallback не засчитывай запрошенный renderer.
-- Сопоставь каждый вывод с проверкой и укажи, что осталось непроверенным. Различай технический результат, визуальную оценку и решение пользователя.
-- Для прогонов фиксируй условия, ревизии с локальными правками и точные пути к полным логам. В контекст выводи итоги и значимые фрагменты, включая ошибки.
+## Context and tools
+
+Search by ID, heading or symbol. Read relevant definitions and contracts. Find related documents in 07's
+opening sections. Expand only as evidence requires. Check dated instructions against the current tree.
+
+After compaction or a session change, use summaries as pointers. Recover the goal, local changes and next
+step from the request, affected checkouts and evidence. For planned work, confirm the ID and outstanding
+criteria in 07. Recheck only material facts.
+
+Load skills by operation. Use [xash-build-test](.agents/skills/xash-build-test/SKILL.md) for Waf, SDK
+builds, technical tests and build diagnostics, and
+[xash-runtime-verification](.agents/skills/xash-runtime-verification/SKILL.md) for gameplay and visual
+checks.
+
+Live `tools/list` schemas govern [Xash MCP](docs/modernization/09-mcp-server-design.md#implemented) calls.
+See [setup and examples](tools/xash-mcp/README.md). For diagnostics, discrepancies, unverified behavior or
+MCP changes, check schemas against relevant [declarations](tools/xash-mcp/server.py) and
+[implementation](tools/xash-mcp/project.py). Reuse valid comparisons. For missing capabilities, use safe
+direct commands within existing permissions.
+
+Batch compatible operations when this saves work without sacrificing accuracy. Delegate only when
+authorized and likely to improve results or reduce work.
+
+## Verification
+
+Choose the smallest sufficient checks for acceptance criteria, affected contracts and regression risk.
+Avoid unnecessary builds, targets and launches. Reuse artifacts and results while relevant inputs,
+revisions, configuration and tested properties remain unchanged.
+
+Expand checks for concrete risks or gaps. Repeat only to resolve uncertainty, test a new hypothesis or
+verify changes. Change approach when stalled. When blocked, complete feasible work within scope and report
+the cause, evidence and resumption conditions. Never weaken acceptance criteria.
+
+Launch games only in isolated copies on E: without personal configs or saves. Use `-nosound` unless
+testing audio at minimum volume. Verify which binaries actually loaded, their provenance, the profile and
+active backend. Never credit the requested renderer after fallback.
+
+Record run conditions, revisions, local changes and exact paths to full logs. Surface findings and
+relevant excerpts, including errors.
+
+## Git and reporting
+
+The root, `engine`, `sdk/hlsdk-portable` and `reference/valve-halflife` are independent repositories. Use
+`reference` only for comparison. Before and after work, check the root path, HEAD, status, relevant diffs
+and untracked files in each affected checkout and submodule. Preserve and isolate pre-existing changes.
+
+For nested sources, follow [AR-008](sources/README.md) in full. Check the baseline before edits, update
+patches and `sources/lock.json` for changes, then verify restoration from a fresh clone of the root
+commit.
+
+Automatically make one local root commit per completed stage (closed card for planned work). Include only
+stage changes, verification results and applicable 07 updates. Skip empty commits. Use Conventional
+Commits with English subjects and bodies. Include the card ID in the subject for planned work. Review the
+staged diff first. Verify HEAD, commit contents and status after committing.
+
+Report outcomes, key changes, supporting checks, evidence links, limitations, commit hash and remaining
+changes. Distinguish verified facts, hypotheses, visual judgment and user acceptance. State what remains
+unverified.
